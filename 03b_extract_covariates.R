@@ -13,54 +13,12 @@ library(tidyterra)
 tracks <- readRDS("output/ars/hmm_tracks.rds") %>%
   rename(id = ID)
 
-
-#-------------------------------------------------------------------------------
-# Background Sampling
-#-------------------------------------------------------------------------------
-
 # convert tracks to SpatVector
 trax <- vect(tracks, geom = c("lon", "lat"), crs = "EPSG:4326")
 
 # split into Seychelles and Reunion
 seychelles <- trax %>% filter(island != "RE")
 reunion <- trax %>% filter(island == "RE")
-
-# create minimum convex hulls for each island group
-seychelles_hull <- convHull(seychelles)
-plot(seychelles, pch = ".")
-plot(seychelles_hull, add = TRUE)
-
-reunion_hull <- convHull(reunion)
-plot(reunion, pch = ".")
-plot(reunion_hull, add = TRUE)
-
-# read in coastline for this area
-coast <- rnaturalearth::ne_countries(scale = 10, returnclass = "sv") %>%
-  crop(ext(trax))
-
-# erase coast from hulls to create sampling area
-seychelles_hull <- erase(seychelles_hull, coast)
-reunion_hull <- erase(reunion_hull, coast)
-
-# sample 30000 random points in each hull
-seychelles_bg <- spatSample(seychelles_hull, size = 30000)
-reunion_bg <- spatSample(reunion_hull, size = 30000)
-
-# sample dates and ids proportionately from tracking data
-seychelles_bg$date <- sample(seychelles$date, size = nrow(seychelles_bg), replace = T)
-seychelles_bg$id <- sample(seychelles$id, size = nrow(seychelles_bg), replace = T)
-
-reunion_bg$date <- sample(reunion$date, size = nrow(reunion_bg), replace = T)
-reunion_bg$id <- sample(reunion$id, size = nrow(reunion_bg), replace = T)
-
-# combine tracks with background points
-seychelles <- rbind(seychelles %>% select(id, date, hmm), seychelles_bg %>% select(id, date) %>% mutate(hmm = "background"))
-reunion <- rbind(reunion %>% select(id, date, hmm), reunion_bg %>% select(id, date) %>% mutate(hmm = "background"))
-
-# export for future use
-saveRDS(seychelles, "output/extraction/seychelles_prep.rds")
-saveRDS(reunion, "output/extraction/reunion_prep.rds")
-
 
 #-------------------------------------------------------------------------------
 # Extract environmental variables
@@ -113,14 +71,13 @@ reunion <- data %>% filter(id %in% unique(reunion$id))
 
 seychelles <- dynamic_wind(tracks = seychelles, region = "seychelles")
 reunion <- dynamic_wind(tracks = reunion, region = "reunion")
+
+# rejoin datasets
 data <- rbind(seychelles, reunion)
 
 # convert back to dataframe
 data <- as.data.frame(data, geom = "XY") %>%
   rename(lon = x, lat = y)
-
-# remove NA depth values (all other covariates will be NA)
-#data <- data %>% drop_na(depth)
 
 # export data 
 saveRDS(data, "output/extraction/extracted.RDS")
